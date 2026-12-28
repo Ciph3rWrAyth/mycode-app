@@ -24,6 +24,14 @@
       #install img { width: 96px; border-radius: 22px; }
       #install ol { max-width: 340px; margin: 24px auto; padding: 20px 20px 20px 44px; text-align: left; background: #141b2d; border-radius: 18px; }
       #install li { margin: 10px 0; }
+      #install button, .cover button, #update button { min-height: 48px; padding: 0 20px; border: 0; border-radius: 14px; background: #4ade80; color: #06210f; font: 700 17px -apple-system, "Segoe UI", sans-serif; cursor: pointer; }
+      .cover { position: fixed; inset: 0; z-index: 30; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px; background: #0b0f1a; text-align: center; font: 17px/1.5 -apple-system, "Segoe UI", sans-serif; }
+      .cover h1, .cover p { margin: 0; }
+      #update { position: fixed; left: 12px; right: 12px; top: calc(8px + env(safe-area-inset-top)); z-index: 20; max-width: 520px; margin: 0 auto; padding: 14px 16px; background: #1b2540; border: 1px solid #4ade80; border-radius: 16px; font: 16px/1.4 -apple-system, "Segoe UI", sans-serif; }
+      #update p { margin: 0 0 12px; }
+      #update div { display: flex; gap: 8px; }
+      #update button { flex: 1; }
+      #update button.later { background: transparent; color: #e8ecf6; border: 1px solid #26304a; }
       #saved { position: fixed; left: 16px; right: 16px; top: calc(12px + env(safe-area-inset-top)); padding: 14px 18px; pointer-events: none; background: #16352a; border: 1px solid #4ade80; border-radius: 14px; text-align: center; z-index: 10; }
     </style>
   </head>
@@ -56,27 +64,52 @@
           document.body.appendChild(el);
           setTimeout(function () { el.remove(); }, 6000);
         };
+        // Новую версию включает только сам ученик: перезагрузка посреди задания сбила бы его.
+        var offer = function (sw) {
+          if (document.getElementById('update')) return;
+          var bar = document.createElement('div');
+          bar.id = 'update';
+          bar.setAttribute('role', 'alert');
+          bar.innerHTML = '<p><b>Есть новая версия MyCode.</b> Обновить? Прогресс сохранится.</p><div><button class="later">Позже</button><button class="now">Обновить</button></div>';
+          bar.querySelector('.later').onclick = function () { bar.remove(); };
+          bar.querySelector('.now').onclick = function () {
+            this.disabled = true;
+            this.textContent = 'Обновляем…';
+            var saved = window.__mycodeFlush ? window.__mycodeFlush() : Promise.resolve();
+            // Запись может зависнуть, а кнопка должна сработать.
+            Promise.race([saved, new Promise(function (r) { setTimeout(r, 3000); })]).then(function () { sw.postMessage('activate'); });
+          };
+          document.body.appendChild(bar);
+        };
+        // Прежние файлы новая версия удаляет, поэтому страница прежней версии работать дальше не может.
+        navigator.serviceWorker.addEventListener('controllerchange', function () {
+          if (had) location.reload();
+          had = true; // это была первая установка: следующая смена будет обновлением
+        });
         navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(function (reg) {
-          // Новая версия скачалась в прошлый раз: включаем её сейчас, пока урок ещё не начат.
-          if (had && reg.waiting) {
-            navigator.serviceWorker.addEventListener('controllerchange', function () { location.reload(); });
-            reg.waiting.postMessage('activate');
-            return;
-          }
+          if (had && reg.waiting) offer(reg.waiting);
           var follow = function (sw) {
             if (!sw) return;
-            var tell = function () {
-              if (sw.state === 'activated' && !had) note('MyCode сохранён на телефоне: теперь работает и без интернета.');
-              if (sw.state === 'installed' && had) note('Скачано обновление. Оно включится при следующем открытии.');
-              if (sw.state === 'redundant' && !had) note('Не всё сохранилось для работы без интернета. Откройте MyCode ещё раз при хорошей связи.');
-            };
-            sw.addEventListener('statechange', tell);
+            var first = !had;
+            sw.addEventListener('statechange', function () {
+              if (sw.state === 'installed' && !first) offer(sw);
+              if (sw.state === 'activated' && first) note('MyCode сохранён на телефоне: теперь работает и без интернета.');
+              if (sw.state === 'redundant' && first) note('Не всё сохранилось для работы без интернета. Откройте MyCode ещё раз при хорошей связи.');
+            });
           };
           follow(reg.installing);
-          reg.addEventListener('updatefound', function () { if (reg.installing) follow(reg.installing); });
+          reg.addEventListener('updatefound', function () { follow(reg.installing); });
+          // На iPhone приложение неделями не закрывают, а новую версию браузер ищет только при открытии.
+          var HOUR = 3600000;
+          var checked = Date.now();
+          document.addEventListener('visibilitychange', function () {
+            if (document.visibilityState !== 'visible' || Date.now() - checked < HOUR) return;
+            checked = Date.now();
+            reg.update().catch(function () {}); // без сети проверим в следующий раз
+          });
         }).catch(function () {});
       })();
     </script>
-  <script src="./_expo/static/js/web/index-5aba31f8934889a677d8f91db969a797.js" defer></script>
+  <script src="./_expo/static/js/web/index-28f38a55712ab8a4e35ae0ef5b7ce6a2.js" defer></script>
 </body>
 </html>
